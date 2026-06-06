@@ -29,6 +29,15 @@ for _p in [
 
 API_BASE = os.environ.get("MARASOFT_BASE_URL", "https://external02.marad.ms")
 API_KEY  = os.environ.get("MARASOFT_API_KEY", "")
+
+# Fallback Streamlit Cloud secrets
+if not API_KEY:
+    try:
+        import streamlit as _st
+        API_KEY = _st.secrets.get("MARASOFT_API_KEY", "")
+    except Exception:
+        pass
+
 MOCK_MODE = "--mock" in sys.argv or not API_KEY
 
 C_GREEN  = "#3D6657"
