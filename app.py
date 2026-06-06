@@ -28,17 +28,17 @@ for _p in [
 # ─── Config ───────────────────────────────────────────────────────────────────
 
 API_BASE = os.environ.get("MARASOFT_BASE_URL", "https://external02.marad.ms")
-API_KEY  = os.environ.get("MARASOFT_API_KEY", "")
+MOCK_MODE = "--mock" in sys.argv
 
-# Fallback Streamlit Cloud secrets
-if not API_KEY:
-    try:
-        import streamlit as _st
-        API_KEY = _st.secrets.get("MARASOFT_API_KEY", "")
-    except Exception:
-        pass
-
-MOCK_MODE = "--mock" in sys.argv or not API_KEY
+def _get_api_key() -> str:
+    """Lit la clé API depuis os.environ ou st.secrets (Streamlit Cloud)."""
+    key = os.environ.get("MARASOFT_API_KEY", "")
+    if not key:
+        try:
+            key = st.secrets.get("MARASOFT_API_KEY", "")
+        except Exception:
+            pass
+    return key or ""
 
 C_GREEN  = "#3D6657"
 C_BEIGE  = "#C8AF82"
@@ -68,14 +68,14 @@ tr:hover td {{ background: #f0ece5; }}
 
 # ─── API helper ───────────────────────────────────────────────────────────────
 
-def _api_get(path: str, params: dict = None):
+def _api_get(path: str, _key: str = "", params: dict = None):
     """GET avec 2 retries max sur 429 (5s d'attente). Retourne [] en cas d'échec."""
-    if not API_KEY:
+    if not _key:
         return []
     for attempt in range(3):
         try:
             r = httpx.get(f"{API_BASE}{path}", params=params or {},
-                          headers={"ApiKey": API_KEY, "Accept": "application/json"},
+                          headers={"ApiKey": _key, "Accept": "application/json"},
                           timeout=15, follow_redirects=True)
             if r.status_code == 429:
                 time.sleep(5)
@@ -118,18 +118,21 @@ def _parse_date(val):
 def load_data():
     if MOCK_MODE:
         return _mock_data()
+    key = _get_api_key()
+    if not key:
+        return _mock_data()
     try:
-        return _api_data()
+        return _api_data(key)
     except Exception as e:
         st.warning(f"⚠️ API inaccessible ({e!s:.150}) — mode démo.")
         return _mock_data()
 
 
-def _api_data():
+def _api_data(api_key: str = ""):
     today = date.today()
 
     # ── Navires ──────────────────────────────────────────────────────────────
-    vessels_raw = _safe_list(_api_get("/api/vessels/getVessels"))
+    vessels_raw = _safe_list(_api_get("/api/vessels/getVessels", api_key))
     time.sleep(1)
     vessels = []
     for v in vessels_raw:
@@ -146,7 +149,7 @@ def _api_data():
     hours_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/RunningHours/GetRunningHours",
+        raw = _safe_list(_api_get("/api/RunningHours/GetRunningHours", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             hours_rows.append({
@@ -162,7 +165,7 @@ def _api_data():
     jobs_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/Maintenance/GetMaintenanceJobs",
+        raw = _safe_list(_api_get("/api/Maintenance/GetMaintenanceJobs", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             jobs_rows.append({
@@ -180,7 +183,7 @@ def _api_data():
     certs_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/Certificates/GetCertificates",
+        raw = _safe_list(_api_get("/api/Certificates/GetCertificates", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             exp = _parse_date(_get(r, "expiryDate", "ExpiryDate", "validUntil", "expireDate"))
@@ -204,7 +207,7 @@ def _api_data():
     crew_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/Crew/GetCrewMembers",
+        raw = _safe_list(_api_get("/api/Crew/GetCrewMembers", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             crew_rows.append({
@@ -221,7 +224,7 @@ def _api_data():
     rest_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/Crew/GetRestHours",
+        raw = _safe_list(_api_get("/api/Crew/GetRestHours", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             rest = float(_get(r, "restHours", "RestHours", "dailyRest", default=10) or 10)
@@ -239,7 +242,7 @@ def _api_data():
     qhse_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/QHSE/GetReports",
+        raw = _safe_list(_api_get("/api/QHSE/GetReports", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             due = _parse_date(_get(r, "dueDate", "DueDate", "deadline"))
@@ -258,7 +261,7 @@ def _api_data():
     parts_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/Inventory/GetParts",
+        raw = _safe_list(_api_get("/api/Inventory/GetParts", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             qty = int(_get(r, "quantity", "Quantity", "stock", "Stock", default=0) or 0)
@@ -278,7 +281,7 @@ def _api_data():
     voyages_rows = []
     for v in vessels:
         time.sleep(0.5)
-        raw = _safe_list(_api_get("/api/Voyages/GetVoyages",
+        raw = _safe_list(_api_get("/api/Voyages/GetVoyages", api_key, params=
                                   {"vesselId": v["vessel_id"]}))
         for r in raw:
             voyages_rows.append({
